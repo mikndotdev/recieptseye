@@ -1,5 +1,6 @@
 use std::{
-    io::{self, BufRead, BufReader, ErrorKind},
+    env::consts::EXE_EXTENSION,
+    io::{self, BufRead, BufReader},
     net::{Ipv4Addr, UdpSocket},
     process::{Child, Command, Stdio},
     sync::{Mutex, mpsc},
@@ -13,12 +14,8 @@ const DNS_TIMEOUT: Duration = Duration::from_secs(90);
 /// Authoritative for trycloudflare.com.
 const NAMESERVER: &str = "kevin.ns.cloudflare.com:53";
 
-/// Apps opened from Finder don't inherit the shell's PATH, so Homebrew's folders are tried too.
-const CLOUDFLARED: [&str; 3] = [
-    "cloudflared",
-    "/opt/homebrew/bin/cloudflared",
-    "/usr/local/bin/cloudflared",
-];
+/// Bundled next to the app, see build.rs. The name can't clash with an installed `cloudflared`.
+const CLOUDFLARED: &str = "recieptseye-cloudflared";
 
 /// A Cloudflare quick tunnel, run by the `cloudflared` CLI.
 #[derive(Default)]
@@ -155,21 +152,23 @@ fn dns_query(host: &str) -> Vec<u8> {
 }
 
 fn spawn(port: u16) -> Result<Child, String> {
-    for program in CLOUDFLARED {
-        let child = Command::new(program)
-            // The origin is our own self-signed server on loopback.
-            .args(["tunnel", "--no-autoupdate", "--no-tls-verify", "--url"])
-            .arg(format!("https://127.0.0.1:{port}"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn();
-        match child {
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            result => return result.map_err(|e| format!("Could not start cloudflared: {e}")),
-        }
-    }
-    Err("cloudflared is not installed. On macOS, run: brew install cloudflared".into())
+    let app = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = Command::new(
+        app.with_file_name(CLOUDFLARED)
+            .with_extension(EXE_EXTENSION),
+    );
+    // Otherwise a console window opens.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    command
+        // The origin is our own self-signed server on loopback.
+        .args(["tunnel", "--no-autoupdate", "--no-tls-verify", "--url"])
+        .arg(format!("https://127.0.0.1:{port}"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not start cloudflared: {e}"))
 }
 
 fn find_url(line: &str) -> Option<String> {

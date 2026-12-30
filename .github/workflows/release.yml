@@ -99,7 +99,8 @@ jobs:
           APPLE_SIGNING_IDENTITY: "-"
         with:
           releaseId: ${{ needs.draft.outputs.id }}
-          args: --target ${{ matrix.target }}
+          # The files for Arch have the same names on x64 and ARM, so they are left out.
+          args: --target ${{ matrix.target }} ${{ runner.os == 'Linux' && '--bundles deb,rpm,appimage' || '' }}
 
   # Only once every platform is there.
   publish:

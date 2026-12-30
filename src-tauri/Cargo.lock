@@ -3129,7 +3129,7 @@ dependencies = [
 
 [[package]]
 name = "recieptseye"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aisdk",
  "axum",
@@ -3144,6 +3144,7 @@ dependencies = [
  "rust_xlsxwriter",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tauri",
  "tauri-build",
