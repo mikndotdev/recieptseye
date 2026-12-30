@@ -1,0 +1,113 @@
+name: Release
+
+# Releases the version in src-tauri/tauri.conf.json. Start it by hand, or push its tag, such as v0.1.0.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  # Before the builds, because they would otherwise each create a release.
+  draft:
+    name: Draft the release
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(jq -er .version src-tauri/tauri.conf.json)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but tauri.conf.json is at $tag"
+            exit 1
+          fi
+
+          # A draft is left behind when a build failed.
+          case "$(gh release view "$tag" --json isDraft --jq .isDraft || true)" in
+            true) gh release edit "$tag" --target "$GITHUB_SHA" ;;
+            false)
+              echo "::error::$tag is already released. Raise the version in tauri.conf.json"
+              exit 1
+              ;;
+            *) gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes ;;
+          esac
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "id=$(gh release view "$tag" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build for ${{ matrix.name }}
+    needs: draft
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple silicon)
+            runner: blacksmith-6vcpu-macos-latest
+            target: aarch64-apple-darwin
+          # Blacksmith has no Intel Macs, but the others can build for them.
+          - name: macOS (Intel)
+            runner: blacksmith-6vcpu-macos-latest
+            target: x86_64-apple-darwin
+          - name: Windows
+            runner: blacksmith-4vcpu-windows-2025
+            target: x86_64-pc-windows-msvc
+          - name: Linux (x64)
+            runner: blacksmith-4vcpu-ubuntu-2404
+            target: x86_64-unknown-linux-gnu
+          - name: Linux (ARM)
+            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+
+      - run: bun install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Not a real signature, but without one Apple silicon calls the app damaged.
+          APPLE_SIGNING_IDENTITY: "-"
+        with:
+          releaseId: ${{ needs.draft.outputs.id }}
+          args: --target ${{ matrix.target }}
+
+  # Only once every platform is there.
+  publish:
+    name: Publish the release
+    needs: [draft, build]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "${{ needs.draft.outputs.tag }}" --draft=false
