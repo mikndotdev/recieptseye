@@ -31,6 +31,7 @@ export function WorkspaceSettingsDialog({
           onSave({
             name: String(data.get("name")),
             productTypes: String(data.get("productTypes")),
+            year: Number(data.get("year")) || null,
           });
         }}
       >
@@ -50,6 +51,21 @@ export function WorkspaceSettingsDialog({
             defaultValue={settings.name}
             className="input w-full"
           />
+          <label className="fieldset-legend" htmlFor="workspace-year">
+            Year
+          </label>
+          <input
+            id="workspace-year"
+            name="year"
+            type="number"
+            min={1900}
+            max={2999}
+            defaultValue={settings.year ?? ""}
+            className="input w-full"
+          />
+          <p className="label">
+            Optional. Receipts from another year get a warning.
+          </p>
           <label className="fieldset-legend" htmlFor="product-types">
             Product types
           </label>

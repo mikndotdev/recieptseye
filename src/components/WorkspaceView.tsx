@@ -1,5 +1,13 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Pencil, ReceiptText, ScanText, Settings2, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Pencil,
+  ReceiptText,
+  ScanText,
+  Settings2,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type {
   Receipt,
@@ -10,10 +18,12 @@ import type {
 import { localDate } from "../dates";
 import { formatDollars, formatMoney } from "../money";
 import { useAiCost } from "../useAi";
+import { AnalysisResult } from "./AnalysisResult";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { EmptyState } from "./EmptyState";
 import { ReceiptDialog } from "./ReceiptDialog";
+import { type Sort, type SortColumn, sortReceipts } from "./receiptSort";
 import { WorkspaceSettingsDialog } from "./WorkspaceSettingsDialog";
 
 const STATUSES: Record<Receipt["status"], { label: string; color: string }> = {
@@ -36,8 +46,47 @@ function StatusBadge({ status }: Pick<Receipt, "status">) {
   );
 }
 
+function SortHeader({
+  column,
+  sort,
+  onSort,
+  className,
+  children,
+}: {
+  column: SortColumn;
+  sort: Sort;
+  onSort: (sort: Sort) => void;
+  className?: string;
+  children: string;
+}) {
+  const active = sort.column === column;
+  const Arrow = active && sort.descending ? ArrowDown : ArrowUp;
+  return (
+    <th
+      className={className}
+      aria-sort={
+        active ? (sort.descending ? "descending" : "ascending") : undefined
+      }
+    >
+      <button
+        type="button"
+        className="group inline-flex cursor-pointer items-center gap-1 whitespace-nowrap hover:text-base-content"
+        onClick={() =>
+          onSort({ column, descending: active && !sort.descending })
+        }
+      >
+        {children}
+        <Arrow
+          className={`size-3.5 ${active ? "" : "opacity-0 group-hover:opacity-50"}`}
+          aria-hidden
+        />
+      </button>
+    </th>
+  );
+}
+
 export function WorkspaceView({
-  workspace: { name, productTypes, productTypeList, receipts, metrics },
+  workspace: { name, productTypes, productTypeList, year, receipts, metrics },
   onClose,
   onSaveSettings,
   onDelete,
@@ -55,6 +104,10 @@ export function WorkspaceView({
 }) {
   const aiCost = useAiCost();
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [sort, setSort] = useState<Sort>({
+    column: "received",
+    descending: true,
+  });
   const [deleting, setDeleting] = useState<number[]>([]);
   // `opened` makes the form start over each time.
   const [editing, setEditing] = useState<{ receipt: Receipt; opened: number }>();
@@ -167,17 +220,29 @@ export function WorkspaceView({
                     }
                   />
                 </th>
-                <th>Photo</th>
-                <th>Status</th>
-                <th>Shop</th>
-                <th>Type of product</th>
-                <th>Date of purchase</th>
-                <th className="text-right">Total</th>
+                <SortHeader column="received" sort={sort} onSort={setSort}>
+                  Received
+                </SortHeader>
+                <SortHeader column="status" sort={sort} onSort={setSort}>
+                  Status
+                </SortHeader>
+                <SortHeader column="shop" sort={sort} onSort={setSort}>
+                  Shop
+                </SortHeader>
+                <SortHeader column="productType" sort={sort} onSort={setSort}>
+                  Type of product
+                </SortHeader>
+                <SortHeader column="purchasedOn" sort={sort} onSort={setSort}>
+                  Date of purchase
+                </SortHeader>
+                <SortHeader column="total" sort={sort} onSort={setSort} className="text-right">
+                  Total
+                </SortHeader>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {receipts.map((receipt) => (
+              {sortReceipts(receipts, sort).map((receipt) => (
                 <tr key={receipt.id}>
                   <td>
                     <input
@@ -216,6 +281,17 @@ export function WorkspaceView({
                           Possible duplicate
                         </button>
                       )}
+                      {year !== null &&
+                        receipt.purchasedOn &&
+                        localDate(receipt.purchasedOn).getFullYear() !==
+                          year && (
+                          <span
+                            className="badge badge-warning badge-outline badge-sm whitespace-nowrap"
+                            title={`The purchase isn't from ${year}, the year of this workspace`}
+                          >
+                            Date mismatch
+                          </span>
+                        )}
                     </div>
                   </td>
                   <td>{receipt.shop ?? "–"}</td>
@@ -307,9 +383,11 @@ export function WorkspaceView({
         </aside>
       </div>
 
+      <AnalysisResult receipts={receipts} />
+
       <WorkspaceSettingsDialog
         ref={settingsDialog}
-        settings={{ name, productTypes }}
+        settings={{ name, productTypes, year }}
         onSave={onSaveSettings}
         onDelete={() => workspaceDialog.current?.showModal()}
       />

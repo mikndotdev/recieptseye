@@ -540,7 +540,7 @@ mod tests {
             let dir = temp_dir();
             let workspaces = Workspaces::load(&dir).unwrap();
             workspaces.create("Trip").unwrap();
-            workspaces.update("Trip", "Food\nTravel").unwrap();
+            workspaces.update("Trip", "Food\nTravel", None).unwrap();
             let id = workspaces
                 .add_receipt(b"\xff\xd8\xff photo", "jpg")
                 .unwrap();
@@ -597,7 +597,7 @@ mod tests {
 
             // Without types, one that the model returns anyway is dropped.
             workspaces.finish_analysis(&job, None).unwrap();
-            workspaces.update("Trip", "").unwrap();
+            workspaces.update("Trip", "", None).unwrap();
             let job = workspaces.start_analysis(&[id]).unwrap().remove(0);
             let details = ai.analyze(&job, &[]).await.unwrap();
             assert_eq!(details.product_type, None);

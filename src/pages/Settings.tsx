@@ -2,6 +2,12 @@ import { Trash2 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AiSettingsForm } from "../components/AiSettingsForm";
+import {
+  areResultsShown,
+  resultSeconds,
+  setResultSeconds,
+  setResultsShown,
+} from "../components/AnalysisResult";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ThemePicker } from "../components/ThemePicker";
 import {
@@ -50,6 +56,8 @@ export function Settings() {
   const { clearData } = useLayout().workspaces;
   const dialog = useRef<HTMLDialogElement>(null);
   const [textSize, setTextSize] = useState(savedTextSize);
+  const [results, setResults] = useState(areResultsShown);
+  const [seconds, setSeconds] = useState(resultSeconds);
   const [sound, setSound] = useState(!isMuted());
   const { settings, setAutoAnalyze, save } = useAi();
 
@@ -72,6 +80,43 @@ export function Settings() {
             checked={settings?.autoAnalyze ?? false}
             onChange={(e) => setAutoAnalyze(e.currentTarget.checked)}
           />
+        </Setting>
+        <Setting
+          title="Show results"
+          description="Shows the details of each new receipt in large text while its workspace is on the screen."
+        >
+          <input
+            type="checkbox"
+            className="toggle"
+            aria-label="Show results"
+            checked={results}
+            onChange={(e) => {
+              setResults(e.currentTarget.checked);
+              setResultsShown(e.currentTarget.checked);
+            }}
+          />
+        </Setting>
+        <Setting
+          title="Show results for"
+          description="How long each result stays on the screen."
+        >
+          <select
+            className="select w-56"
+            aria-label="Show results for"
+            disabled={!results}
+            value={seconds}
+            onChange={(e) => {
+              const seconds = Number(e.currentTarget.value);
+              setSeconds(seconds);
+              setResultSeconds(seconds);
+            }}
+          >
+            {[1, 2, 3, 4, 5, 7, 10, 15, 30].map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} {seconds === 1 ? "second" : "seconds"}
+              </option>
+            ))}
+          </select>
         </Setting>
       </Section>
 

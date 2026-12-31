@@ -24,6 +24,8 @@ export type Workspace = {
   /** As entered. */
   productTypes: string;
   productTypeList: string[];
+  /** The year that all purchases should be from. */
+  year: number | null;
   receipts: Receipt[];
   metrics: {
     scanned: number;
@@ -49,7 +51,10 @@ function report(error: unknown) {
   });
 }
 
-export type WorkspaceSettings = Pick<Workspace, "name" | "productTypes">;
+export type WorkspaceSettings = Pick<
+  Workspace,
+  "name" | "productTypes" | "year"
+>;
 
 /** The open workspace: `undefined` while loading, `null` when none is open. */
 export function useWorkspace() {

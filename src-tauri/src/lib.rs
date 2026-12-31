@@ -78,10 +78,11 @@ fn create_workspace(name: &str, workspaces: State<'_, Arc<Workspaces>>) -> Resul
 fn update_workspace(
     name: &str,
     product_types: &str,
+    year: Option<i32>,
     workspaces: State<'_, Arc<Workspaces>>,
 ) -> Result<(), String> {
     workspaces
-        .update(name, product_types)
+        .update(name, product_types, year)
         .map_err(|e| e.to_string())
 }
 

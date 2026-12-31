@@ -101,6 +101,8 @@ pub struct Workspace {
     product_types: String,
     /// The types in that text.
     product_type_list: Vec<String>,
+    /// The year that all purchases should be from.
+    year: Option<i32>,
     receipts: Vec<Receipt>,
     metrics: Metrics,
 }
@@ -251,11 +253,11 @@ impl Workspaces {
     }
 
     /// Changes the settings of the open workspace.
-    pub fn update(&self, name: &str, product_types: &str) -> Result<()> {
+    pub fn update(&self, name: &str, product_types: &str, year: Option<i32>) -> Result<()> {
         let id = self.open_id().ok_or(Error::NoOpenWorkspace)?;
         self.db().execute(
-            "UPDATE workspaces SET name = ?1, product_types = ?2 WHERE id = ?3",
-            params![valid_name(name)?, product_types.trim(), id],
+            "UPDATE workspaces SET name = ?1, product_types = ?2, year = ?3 WHERE id = ?4",
+            params![valid_name(name)?, product_types.trim(), year, id],
         )?;
         Ok(())
     }
@@ -289,11 +291,11 @@ impl Workspaces {
     /// Any workspace, without opening it.
     pub fn get(&self, id: i64) -> Result<Workspace> {
         let db = self.db();
-        let (name, product_types): (_, String) = db
+        let (name, product_types, year): (_, String, _) = db
             .query_row(
-                "SELECT name, product_types FROM workspaces WHERE id = ?1",
+                "SELECT name, product_types, year FROM workspaces WHERE id = ?1",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?
             .ok_or(Error::UnknownWorkspace)?;
@@ -305,6 +307,7 @@ impl Workspaces {
             name,
             product_type_list,
             product_types,
+            year,
             metrics: metrics(&receipts),
             receipts,
         })
@@ -530,7 +533,10 @@ fn migrate(db: &mut Connection, photos_dir: &Path) -> Result<()> {
         transaction.execute_batch(
             "ALTER TABLE workspaces ADD COLUMN product_types TEXT NOT NULL DEFAULT ''",
         )?;
-        transaction.pragma_update(None, "user_version", 2)?;
+    }
+    if version < 3 {
+        transaction.execute_batch("ALTER TABLE workspaces ADD COLUMN year INTEGER")?;
+        transaction.pragma_update(None, "user_version", 3)?;
     }
     Ok(transaction.commit()?)
 }
@@ -765,18 +771,22 @@ mod tests {
         let workspaces = Workspaces::load(&dir).unwrap();
         workspaces.create("Old").unwrap();
         workspaces
-            .update(" New ", "Food\nTravel, hotels\n")
+            .update(" New ", "Food\nTravel, hotels\n", Some(2026))
             .unwrap();
-        assert!(matches!(workspaces.update(" ", ""), Err(Error::EmptyName)));
+        assert!(matches!(
+            workspaces.update(" ", "", None),
+            Err(Error::EmptyName)
+        ));
         drop(workspaces);
 
         let workspaces = Workspaces::load(&dir).unwrap();
-        let closed = workspaces.update("X", "");
+        let closed = workspaces.update("X", "", None);
         assert!(matches!(closed, Err(Error::NoOpenWorkspace)));
         workspaces.open(1).unwrap();
         let current = workspaces.current().unwrap().unwrap();
         assert_eq!(current.name, "New");
         assert_eq!(current.product_types, "Food\nTravel, hotels");
+        assert_eq!(current.year, Some(2026));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -798,7 +808,7 @@ mod tests {
         workspaces.open(1).unwrap();
         let current = workspaces.current().unwrap().unwrap();
         assert_eq!((current.name.as_str(), current.receipts.len()), ("Kept", 1));
-        assert_eq!(current.product_types, "");
+        assert_eq!((current.product_types.as_str(), current.year), ("", None));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -854,7 +864,7 @@ mod tests {
         let workspaces = Workspaces::load(&dir).unwrap();
         workspaces.create("Trip").unwrap();
         workspaces
-            .update("Trip", "- Food, Travel\n\n* Food\nOffice supplies")
+            .update("Trip", "- Food, Travel\n\n* Food\nOffice supplies", None)
             .unwrap();
         let id = workspaces.add_receipt(b"1", "jpg").unwrap();
         let status = || workspaces.current().unwrap().unwrap().receipts[0].status;
@@ -893,7 +903,7 @@ mod tests {
         };
         workspaces.finish_analysis(&job, Some(untyped)).unwrap();
         assert_eq!(status(), Status::Partial);
-        workspaces.update("Trip", " ").unwrap();
+        workspaces.update("Trip", " ", None).unwrap();
         assert_eq!(status(), Status::Complete);
         assert_eq!(workspaces.list().unwrap()[0].incomplete, 0);
 
