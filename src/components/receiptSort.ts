@@ -21,6 +21,17 @@ const VALUES = {
 export type SortColumn = keyof typeof VALUES;
 export type Sort = { column: SortColumn; descending: boolean };
 
+export const NEWEST_FIRST: Sort = { column: "received", descending: true };
+
+/** Clicking a column sorts it ascending, then descending, then not at all. */
+export function nextSort(sort: Sort, column: SortColumn): Sort {
+  if (sort.column !== column) return { column, descending: false };
+  if (!sort.descending) return { column, descending: true };
+  return column === NEWEST_FIRST.column
+    ? { column, descending: false }
+    : NEWEST_FIRST;
+}
+
 /** Receipts without the detail come last in both directions. */
 export function sortReceipts(
   receipts: Receipt[],

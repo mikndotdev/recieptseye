@@ -23,7 +23,13 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { EmptyState } from "./EmptyState";
 import { ReceiptDialog } from "./ReceiptDialog";
-import { type Sort, type SortColumn, sortReceipts } from "./receiptSort";
+import {
+  NEWEST_FIRST,
+  nextSort,
+  type Sort,
+  type SortColumn,
+  sortReceipts,
+} from "./receiptSort";
 import { WorkspaceSettingsDialog } from "./WorkspaceSettingsDialog";
 
 const STATUSES: Record<Receipt["status"], { label: string; color: string }> = {
@@ -71,9 +77,7 @@ function SortHeader({
       <button
         type="button"
         className="group inline-flex cursor-pointer items-center gap-1 whitespace-nowrap hover:text-base-content"
-        onClick={() =>
-          onSort({ column, descending: active && !sort.descending })
-        }
+        onClick={() => onSort(nextSort(sort, column))}
       >
         {children}
         <Arrow
@@ -104,10 +108,7 @@ export function WorkspaceView({
 }) {
   const aiCost = useAiCost();
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [sort, setSort] = useState<Sort>({
-    column: "received",
-    descending: true,
-  });
+  const [sort, setSort] = useState(NEWEST_FIRST);
   const [deleting, setDeleting] = useState<number[]>([]);
   // `opened` makes the form start over each time.
   const [editing, setEditing] = useState<{ receipt: Receipt; opened: number }>();
