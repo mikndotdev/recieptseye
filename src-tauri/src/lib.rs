@@ -11,7 +11,10 @@ use std::sync::Arc;
 use ai::{Ai, Answer};
 use models::ModelList;
 use server::WebFile;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow,
+    ipc::{InvokeBody, Request},
+};
 use tauri_plugin_dialog::DialogExt;
 use tunnel::Tunnel;
 use workspaces::{Summary, Workspace, Workspaces};
@@ -162,6 +165,41 @@ async fn ai_session_cost(ai: State<'_, Ai>) -> Result<Option<f64>, String> {
     Ok(ai.session_cost().await)
 }
 
+/// Adds a photo from this computer. Its bytes are the body of the request.
+#[tauri::command(async)]
+fn add_photo(
+    request: Request<'_>,
+    workspaces: State<'_, Arc<Workspaces>>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let InvokeBody::Raw(photo) = request.body() else {
+        return Err("The photo is missing".into());
+    };
+    // Another one may have been opened since the files were chosen.
+    let workspace = request.headers().get("workspace");
+    let workspace = workspace.and_then(|id| id.to_str().ok()?.parse().ok());
+    if workspace.is_none() || workspaces.open_id() != workspace {
+        return Err("Its workspace was closed".into());
+    }
+    let extension = photos::image_extension(photo)
+        .ok_or("Only JPEG, PNG, WebP, HEIC and PDF files are supported")?;
+    let id = workspaces
+        .add_receipt(photo, extension)
+        .map_err(|e| e.to_string())?;
+    auto_analyze(&app, id);
+    let _ = app.emit("receipts-changed", ());
+    Ok(())
+}
+
+/// Starts analyzing a new receipt, if that's turned on.
+fn auto_analyze(app: &AppHandle, id: i64) {
+    if app.state::<Ai>().auto_analyze()
+        && let Err(error) = analyze(app, &[id])
+    {
+        let _ = app.emit("analysis-failed", error);
+    }
+}
+
 #[tauri::command(async)]
 fn analyze_receipts(ids: Vec<i64>, app: AppHandle) -> Result<(), String> {
     analyze(&app, &ids)
@@ -234,11 +272,7 @@ pub fn run() {
                     })
                 },
                 move |id| {
-                    if handle.state::<Ai>().auto_analyze()
-                        && let Err(error) = analyze(&handle, &[id])
-                    {
-                        let _ = handle.emit("analysis-failed", error);
-                    }
+                    auto_analyze(&handle, id);
                     let _ = handle.emit("photo-received", ());
                 },
             )?;
@@ -266,6 +300,7 @@ pub fn run() {
             list_models,
             ai_session_cost,
             analyze_receipts,
+            add_photo,
             edit_receipt
         ])
         .build(tauri::generate_context!())

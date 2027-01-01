@@ -5,6 +5,59 @@ import { localDate } from "../dates";
 import { formatMoney } from "../money";
 import type { Receipt } from "../useWorkspace";
 
+/** Receipts side by side, to select some of them. */
+export function DuplicateList({
+  receipts,
+  selected,
+  onSelect,
+}: {
+  receipts: Receipt[];
+  selected: number[];
+  onSelect: (ids: number[]) => void;
+}) {
+  return (
+    <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4 py-2">
+      {receipts.map(({ id, photo, shop, purchasedOn, total, receivedAt }) => (
+        <li key={id}>
+          <label className="flex cursor-pointer flex-col gap-2 rounded-box bg-base-200 p-3 has-checked:outline-2 has-checked:outline-error">
+            <img
+              src={convertFileSrc(photo)}
+              alt="Receipt"
+              className="h-64 w-full rounded-box bg-base-300 object-contain"
+            />
+            <span className="flex items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={selected.includes(id)}
+                onChange={(event) =>
+                  onSelect(
+                    event.currentTarget.checked
+                      ? [...selected, id]
+                      : selected.filter((other) => other !== id),
+                  )
+                }
+              />
+              {shop ?? "Unknown shop"}
+            </span>
+            <span className="flex justify-between gap-2 text-sm">
+              <span>
+                {purchasedOn && localDate(purchasedOn).toLocaleDateString()}
+              </span>
+              <span className="tabular-nums">
+                {total && formatMoney(total)}
+              </span>
+            </span>
+            <span className="text-xs">
+              Scanned {new Date(receivedAt).toLocaleString()}
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Shows receipts that may be the same side by side, to delete the extra ones. */
 export function DuplicatesDialog({
   ref,
@@ -27,45 +80,11 @@ export function DuplicatesDialog({
           These receipts have the same date and total. Select the ones to
           delete.
         </p>
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4 py-2">
-          {receipts.map(({ id, photo, shop, purchasedOn, total, receivedAt }) => (
-            <li key={id}>
-              <label className="flex cursor-pointer flex-col gap-2 rounded-box bg-base-200 p-3 has-checked:outline-2 has-checked:outline-error">
-                <img
-                  src={convertFileSrc(photo)}
-                  alt="Receipt"
-                  className="h-64 w-full rounded-box bg-base-300 object-contain"
-                />
-                <span className="flex items-center gap-2 font-semibold">
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-sm"
-                    checked={selected.includes(id)}
-                    onChange={(event) =>
-                      setSelected(
-                        event.currentTarget.checked
-                          ? [...selected, id]
-                          : selected.filter((other) => other !== id),
-                      )
-                    }
-                  />
-                  {shop ?? "Unknown shop"}
-                </span>
-                <span className="flex justify-between gap-2 text-sm">
-                  <span>
-                    {purchasedOn && localDate(purchasedOn).toLocaleDateString()}
-                  </span>
-                  <span className="tabular-nums">
-                    {total && formatMoney(total)}
-                  </span>
-                </span>
-                <span className="text-xs">
-                  Scanned {new Date(receivedAt).toLocaleString()}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <DuplicateList
+          receipts={receipts}
+          selected={selected}
+          onSelect={setSelected}
+        />
         <div className="modal-action">
           <button className="btn">Close</button>
           <button

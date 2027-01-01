@@ -16,12 +16,15 @@ import type {
   WorkspaceSettings,
 } from "../useWorkspace";
 import { localDate } from "../dates";
+import { findIssues, isDateMismatch, type Issue } from "../issues";
 import { formatDollars, formatMoney } from "../money";
 import { useAiCost } from "../useAi";
+import { AddFilesButton } from "./AddFilesButton";
 import { AnalysisResult } from "./AnalysisResult";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { EmptyState } from "./EmptyState";
+import { IssuesDialog } from "./IssuesDialog";
 import { ReceiptDialog } from "./ReceiptDialog";
 import {
   NEWEST_FIRST,
@@ -90,7 +93,7 @@ function SortHeader({
 }
 
 export function WorkspaceView({
-  workspace: { name, productTypes, productTypeList, year, receipts, metrics },
+  workspace,
   onClose,
   onSaveSettings,
   onDelete,
@@ -103,9 +106,12 @@ export function WorkspaceView({
   onSaveSettings: (settings: WorkspaceSettings) => void;
   onDelete: (ids: number[]) => void;
   onAnalyze: (ids: number[]) => void;
-  onEdit: (id: number, edit: ReceiptEdit) => void;
+  onEdit: (id: number, edit: ReceiptEdit) => Promise<boolean>;
   onDeleteWorkspace: () => void;
 }) {
+  const { id, name, productTypes, productTypeList, year, receipts, metrics } =
+    workspace;
+  const issues = findIssues(workspace);
   const aiCost = useAiCost();
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [sort, setSort] = useState(NEWEST_FIRST);
@@ -113,8 +119,10 @@ export function WorkspaceView({
   // `opened` makes the form start over each time.
   const [editing, setEditing] = useState<{ receipt: Receipt; opened: number }>();
   const [comparing, setComparing] = useState<{ ids: number[]; opened: number }>();
+  const [reviewing, setReviewing] = useState<{ issues: Issue[]; opened: number }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const duplicatesDialog = useRef<HTMLDialogElement>(null);
+  const issuesDialog = useRef<HTMLDialogElement>(null);
   const editDialog = useRef<HTMLDialogElement>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const workspaceDialog = useRef<HTMLDialogElement>(null);
@@ -132,6 +140,10 @@ export function WorkspaceView({
   useEffect(() => {
     if (comparing) duplicatesDialog.current?.showModal();
   }, [comparing]);
+
+  useEffect(() => {
+    if (reviewing) issuesDialog.current?.showModal();
+  }, [reviewing]);
 
   function askToDelete(ids: number[]) {
     setDeleting(ids);
@@ -180,6 +192,7 @@ export function WorkspaceView({
               </button>
             </>
           )}
+          <AddFilesButton workspace={id} />
           <button
             type="button"
             className="btn btn-sm"
@@ -282,17 +295,14 @@ export function WorkspaceView({
                           Possible duplicate
                         </button>
                       )}
-                      {year !== null &&
-                        receipt.purchasedOn &&
-                        localDate(receipt.purchasedOn).getFullYear() !==
-                          year && (
-                          <span
-                            className="badge badge-warning badge-outline badge-sm whitespace-nowrap"
-                            title={`The purchase isn't from ${year}, the year of this workspace`}
-                          >
-                            Date mismatch
-                          </span>
-                        )}
+                      {isDateMismatch(receipt, year) && (
+                        <span
+                          className="badge badge-warning badge-outline badge-sm whitespace-nowrap"
+                          title={`The purchase isn't from ${year}, the year of this workspace`}
+                        >
+                          Date mismatch
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>{receipt.shop ?? "–"}</td>
@@ -341,7 +351,7 @@ export function WorkspaceView({
             <EmptyState
               icon={ReceiptText}
               title="No receipts yet"
-              hint="Connect your phone under Scanners to add some."
+              hint="Connect your phone under Scanners, or add files from this computer."
             />
           )}
         </section>
@@ -360,6 +370,23 @@ export function WorkspaceView({
               <div className="stat-title">Detection errors</div>
               <div className="stat-value">{metrics.failed}</div>
             </div>
+          </div>
+          <div className="px-4 pt-2">
+            <button
+              type="button"
+              className="btn btn-sm btn-block"
+              disabled={issues.length === 0}
+              onClick={() =>
+                setReviewing({ issues, opened: (reviewing?.opened ?? 0) + 1 })
+              }
+            >
+              View all issues
+              <span
+                className={`badge badge-sm tabular-nums ${issues.length > 0 ? "badge-warning" : ""}`}
+              >
+                {issues.length}
+              </span>
+            </button>
           </div>
           <div className="px-6 py-4">
             <h2 className="font-semibold">Totals by month</h2>
@@ -398,9 +425,7 @@ export function WorkspaceView({
           key={editing.opened}
           ref={editDialog}
           receipt={editing.receipt}
-          shops={[...new Set(receipts.flatMap(({ shop }) => shop ?? []))].sort()}
-          productTypes={productTypeList}
-          currency={receipts.find(({ total }) => total)?.total?.currency ?? ""}
+          workspace={workspace}
           onSave={(edit) => onEdit(editing.receipt.id, edit)}
         />
       )}
@@ -410,6 +435,17 @@ export function WorkspaceView({
           key={comparing.opened}
           ref={duplicatesDialog}
           receipts={receipts.filter(({ id }) => comparing.ids.includes(id))}
+          onDelete={askToDelete}
+        />
+      )}
+
+      {reviewing && (
+        <IssuesDialog
+          key={reviewing.opened}
+          ref={issuesDialog}
+          issues={reviewing.issues}
+          workspace={workspace}
+          onSave={onEdit}
           onDelete={askToDelete}
         />
       )}

@@ -275,7 +275,7 @@ impl Workspaces {
         *self.open.lock().unwrap() = None;
     }
 
-    fn open_id(&self) -> Option<i64> {
+    pub fn open_id(&self) -> Option<i64> {
         *self.open.lock().unwrap()
     }
 
